@@ -1230,6 +1230,14 @@ static void S13c_NullDescBufferViews(D dev, C ctx)
     ComPtr<ID3D11UnorderedAccessView> uav; HRESULT hu = dev->CreateUnorderedAccessView(buf.Get(), nullptr, &uav); CapI("UAV of a structured buffer with a null description succeeds", SUCCEEDED(hu));
     if (srv) { D3D11_SHADER_RESOURCE_VIEW_DESC sd; srv->GetDesc(&sd); CapI("SRV dimension", sd.ViewDimension); CapI("SRV NumElements", sd.Buffer.NumElements); }
     if (uav) { D3D11_UNORDERED_ACCESS_VIEW_DESC ud; uav->GetDesc(&ud); CapI("UAV NumElements", ud.Buffer.NumElements); }
+    // Levels a texture does not have: refused, no view handed out, and the device lives on (the game's streaming asks for 0 levels now and then).
+    MipData m; Chain(m, 16, 8, 4, 1, 1); auto tex = Tex2D(dev, 16, 8, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE, 4, 1, m.Finish());
+    static const UINT asked[][2] = { { 0, 0 }, { 0, 4 }, { 0, 5 }, { 0, ~0u }, { 3, 1 }, { 3, 2 }, { 4, 1 }, { 4, ~0u }, { 2, 0 } };
+    for (auto& q : asked) {
+        D3D11_SHADER_RESOURCE_VIEW_DESC d = {}; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; d.Texture2D.MostDetailedMip = q[0]; d.Texture2D.MipLevels = q[1];
+        ID3D11ShaderResourceView* got = nullptr; char what[80]; sprintf_s(what, "view of levels %u + %d: result", q[0], (int)q[1]); CapI(what, (long long)(unsigned)dev->CreateShaderResourceView(tex.Get(), &d, &got)); CapI("a view was handed out", got != nullptr); if (got) got->Release();
+    }
+    CapI("the device lives on", (long long)(unsigned)dev->GetDeviceRemovedReason());
     Target t = MakeTarget(dev, 64, 8); Clear(ctx, t.rtv.Get(), 0, 0, 0, 1); SetRT(ctx, t.rtv.Get()); Viewport(ctx, 64, 8);
     ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); ctx->VSSetShader(VS(dev, nullptr, "VSFull").Get(), nullptr, 0); ctx->PSSetShader(PS(dev, kComputeSrc, "PSStruct").Get(), nullptr, 0);
     if (srv) ctx->PSSetShaderResources(1, 1, srv.GetAddressOf()); ctx->Draw(3, 0); CapTex(dev, ctx, "the buffer through the view", t.tex.Get(), 1);

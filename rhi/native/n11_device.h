@@ -480,6 +480,29 @@ inline HRESULT STDMETHODCALLTYPE DeviceCom::CreateShaderResourceView(ID3D11Resou
     }
     if (s.Format == DXGI_FORMAT_UNKNOWN && c->dim != D3D11_RESOURCE_DIMENSION_BUFFER) s.Format = TypedOf(DepthReadFormatOf(c->format));
     if (IsStaging(c) && c->dim != D3D11_RESOURCE_DIMENSION_BUFFER) return E_INVALIDARG;
+    {   // Levels the texture does not have: Direct3D 11 refuses the view and goes on (E_INVALIDARG, no view), Direct3D 12 drops the whole device.
+        // Seen in the game: its texture streaming now and then asks for a view of 0 levels.
+        UINT first = 0, levels = ~0u;
+        switch (s.ViewDimension) {
+        case D3D11_SRV_DIMENSION_TEXTURE1D: first = s.Texture1D.MostDetailedMip; levels = s.Texture1D.MipLevels; break;
+        case D3D11_SRV_DIMENSION_TEXTURE1DARRAY: first = s.Texture1DArray.MostDetailedMip; levels = s.Texture1DArray.MipLevels; break;
+        case D3D11_SRV_DIMENSION_TEXTURE2D: first = s.Texture2D.MostDetailedMip; levels = s.Texture2D.MipLevels; break;
+        case D3D11_SRV_DIMENSION_TEXTURE2DARRAY: first = s.Texture2DArray.MostDetailedMip; levels = s.Texture2DArray.MipLevels; break;
+        case D3D11_SRV_DIMENSION_TEXTURE3D: first = s.Texture3D.MostDetailedMip; levels = s.Texture3D.MipLevels; break;
+        case D3D11_SRV_DIMENSION_TEXTURECUBE: first = s.TextureCube.MostDetailedMip; levels = s.TextureCube.MipLevels; break;
+        case D3D11_SRV_DIMENSION_TEXTURECUBEARRAY: first = s.TextureCubeArray.MostDetailedMip; levels = s.TextureCubeArray.MipLevels; break;
+        default: break;
+        }
+        if (c->dim != D3D11_RESOURCE_DIMENSION_BUFFER && (first >= c->mips || !levels || (levels != ~0u && levels > c->mips - first))) {
+            *out = nullptr; static std::atomic<int> said{ 0 };
+            if (said++ < 20) {
+                void* from[6] = {}; CaptureStackBackTrace(1, 6, from, nullptr); const uintptr_t exe = (uintptr_t)GetModuleHandleA(nullptr);
+                Log("native: a view of levels %u + %d refused, as Direct3D 11 does: the texture (%ux%u, format %d, usage %d) has %u; asked for by exe+0x%llx 0x%llx 0x%llx 0x%llx", first, (int)levels, c->width, c->height, (int)c->format, (int)c->usage, c->mips,
+                    (unsigned long long)((uintptr_t)from[0] - exe), (unsigned long long)((uintptr_t)from[1] - exe), (unsigned long long)((uintptr_t)from[2] - exe), (unsigned long long)((uintptr_t)from[3] - exe));
+            }
+            return E_INVALIDARG;
+        }
+    }
     D3D12_SHADER_RESOURCE_VIEW_DESC v = {}; v.Format = s.Format; v.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; v.ViewDimension = (D3D12_SRV_DIMENSION)s.ViewDimension;
     const UINT plane = (s.Format == DXGI_FORMAT_X24_TYPELESS_G8_UINT || s.Format == DXGI_FORMAT_X32_TYPELESS_G8X24_UINT) ? 1u : 0u;
     ShaderResourceView* view = new ShaderResourceView(&core); view->desc = s;
