@@ -19,3 +19,7 @@ f4_decomp_exe-main/
 # Made on the user's machine from their own game files.
 f4rhi_*.bin
 f4rhi_*.bin.*
+# Third-party SDKs, where the *_vs2026.ps1 scripts look for them by default.
+/F4Toolchain/
+# The scratch checkout of devtools\build_custom_vs2026.ps1.
+/F4Build/
